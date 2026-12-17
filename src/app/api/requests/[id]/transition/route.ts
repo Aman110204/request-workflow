@@ -10,6 +10,6 @@ export function POST(req: Request, { params }: Context): Promise<Response> {
     const actor = getActor(req);
     const { action } = transitionSchema.parse(await readJson(req));
     const { id } = await params;
-    return ok(transitionRequest(actor, id, action));
+    return ok(await transitionRequest(actor, id, action));
   });
 }

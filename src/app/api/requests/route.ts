@@ -7,15 +7,15 @@ export function POST(req: Request): Promise<Response> {
   return handle(async () => {
     const actor = getActor(req);
     const input = createRequestSchema.parse(await readJson(req));
-    return ok(createRequest(actor, input), 201);
+    return ok(await createRequest(actor, input), 201);
   });
 }
 
 export function GET(req: Request): Promise<Response> {
-  return handle(() => {
+  return handle(async () => {
     const actor = getActor(req);
     const status = new URL(req.url).searchParams.get("status") ?? undefined;
     const filter = statusQuerySchema.parse({ status });
-    return ok(listRequests(actor, filter));
+    return ok(await listRequests(actor, filter));
   });
 }

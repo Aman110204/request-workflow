@@ -10,16 +10,16 @@ const input = { title: "Laptop", description: "Need a new one" };
 beforeEach(() => resetStore());
 
 describe("activity history", () => {
-  it("starts with a single create entry", () => {
-    const item = createRequest(c1, input);
+  it("starts with a single create entry", async () => {
+    const item = await createRequest(c1, input);
     expect(item.history).toHaveLength(1);
     expect(item.history[0]).toMatchObject({ action: "create", from: null, to: "Draft", by: "creator-1", role: "Creator" });
   });
 
-  it("appends one entry per successful transition, oldest first", () => {
-    const { id } = createRequest(c1, input);
-    transitionRequest(c1, id, "submit");
-    const item = transitionRequest(r1, id, "approve");
+  it("appends one entry per successful transition, oldest first", async () => {
+    const { id } = await createRequest(c1, input);
+    await transitionRequest(c1, id, "submit");
+    const item = await transitionRequest(r1, id, "approve");
     expect(item.history.map((h) => [h.action, h.from, h.to, h.by])).toEqual([
       ["create", null, "Draft", "creator-1"],
       ["submit", "Draft", "Submitted", "creator-1"],
@@ -27,19 +27,19 @@ describe("activity history", () => {
     ]);
   });
 
-  it("does not record rejected attempts", () => {
-    const { id } = createRequest(c1, input);
-    expect(() => transitionRequest(r1, id, "approve")).toThrow();
-    expect(() => transitionRequest(c1, id, "approve")).toThrow();
-    expect(getRequest(c1, id).history).toHaveLength(1);
+  it("does not record rejected attempts", async () => {
+    const { id } = await createRequest(c1, input);
+    await expect(transitionRequest(r1, id, "approve")).rejects.toThrow();
+    await expect(transitionRequest(c1, id, "approve")).rejects.toThrow();
+    expect((await getRequest(c1, id)).history).toHaveLength(1);
   });
 
-  it("returns copies so callers cannot rewrite history", () => {
-    const { id } = createRequest(c1, input);
-    const first = getRequest(c1, id);
+  it("returns copies so callers cannot rewrite history", async () => {
+    const { id } = await createRequest(c1, input);
+    const first = await getRequest(c1, id);
     first.history.push({ action: "cancel", from: "Draft", to: "Cancelled", by: "x", role: "Creator", at: "" });
     first.history[0]!.by = "hacker";
-    const again = listRequests(c1)[0]!;
+    const again = (await listRequests(c1))[0]!;
     expect(again.history).toHaveLength(1);
     expect(again.history[0]!.by).toBe("creator-1");
   });

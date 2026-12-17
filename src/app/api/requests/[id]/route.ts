@@ -8,6 +8,6 @@ export function GET(req: Request, { params }: Context): Promise<Response> {
   return handle(async () => {
     const actor = getActor(req);
     const { id } = await params;
-    return ok(getRequest(actor, id));
+    return ok(await getRequest(actor, id));
   });
 }
