@@ -9,17 +9,23 @@ export function buildStats(items: RequestItem[], recentLimit = 8): Stats {
   const byStatus = zeroed(STATUSES);
   const byCategory = zeroed(CATEGORIES);
   const byPriority = zeroed(PRIORITIES);
-  const recent: RecentActivity[] = [];
+  const events: { order: number; activity: RecentActivity }[] = [];
 
   for (const item of items) {
     byStatus[item.status] += 1;
     byCategory[item.category] += 1;
     byPriority[item.priority] += 1;
     for (const entry of item.history) {
-      recent.push({ requestId: item.id, title: item.title, action: entry.action, to: entry.to, by: entry.by, at: entry.at });
+      events.push({
+        order: events.length,
+        activity: { requestId: item.id, title: item.title, action: entry.action, to: entry.to, by: entry.by, at: entry.at },
+      });
     }
   }
 
-  recent.sort((a, b) => b.at.localeCompare(a.at));
-  return { total: items.length, byStatus, byCategory, byPriority, recent: recent.slice(0, recentLimit) };
+  // Newest first. Items and their history arrive oldest first, so a later position breaks ties
+  // between events that share a millisecond.
+  events.sort((a, b) => b.activity.at.localeCompare(a.activity.at) || b.order - a.order);
+  const recent = events.slice(0, recentLimit).map((e) => e.activity);
+  return { total: items.length, byStatus, byCategory, byPriority, recent };
 }
