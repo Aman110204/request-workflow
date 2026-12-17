@@ -18,6 +18,8 @@ check "reviewer create -> 403" 403 "$(code -X POST "${R1[@]}" -d '{"title":"t","
 RES=$(curl -s -X POST "${C1[@]}" -d '{"title":"Laptop","description":"Need a new laptop"}' $BASE/api/requests)
 ID=$(echo "$RES" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 echo "$RES" | grep -q '"status":"Draft"' && check "create defaults Draft" ok ok || check "create defaults Draft" ok bad
+echo "$RES" | grep -q '"category":"Other"' && echo "$RES" | grep -q '"priority":"Medium"' && check "create defaults category/priority" ok ok || check "create defaults category/priority" ok bad
+check "invalid category -> 400" 400 "$(code -X POST "${C1[@]}" -d '{"title":"t","description":"d","category":"Snacks"}' $BASE/api/requests)"
 
 T="$BASE/api/requests/$ID/transition"
 check "reviewer can't see Draft -> 404" 404 "$(code "${R1[@]}" $BASE/api/requests/$ID)"
@@ -38,5 +40,10 @@ R2=$(curl -s -X POST "${C1[@]}" -d '{"title":"B","description":"b"}' $BASE/api/r
 T2="$BASE/api/requests/$R2/transition"
 check "cancel Draft -> 200" 200 "$(code -X POST "${C1[@]}" -d '{"action":"cancel"}' $T2)"
 check "submit Cancelled -> 409" 409 "$(code -X POST "${C1[@]}" -d '{"action":"submit"}' $T2)"
+
+check "stats -> 200" 200 "$(code "${C1[@]}" $BASE/api/stats)"
+check "stats without auth -> 401" 401 "$(code $BASE/api/stats)"
+check "extract status -> 200" 200 "$(code "${C1[@]}" $BASE/api/extract)"
+check "reviewer drafts with AI -> 403" 403 "$(code -X POST "${R1[@]}" -d '{"text":"please order a laptop"}' $BASE/api/extract)"
 
 echo "---- $pass passed, $fail failed"; [ $fail -eq 0 ]

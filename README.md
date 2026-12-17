@@ -1,27 +1,100 @@
 # Approval Desk
 
-A request-approval workflow built with Next.js (App Router), TypeScript and Zod. Creators draft and submit requests; Reviewers approve or reject them. Every rule is enforced on the server, and the UI is a thin client over the API.
+A request-approval workflow built with **Next.js (App Router), TypeScript, Zod and Supabase/PostgreSQL**, with **Gemini-powered extraction** that turns free text into a structured draft. Creators draft and submit requests; Reviewers approve or reject them. Every rule is enforced on the server, and the UI is a thin client over the API.
 
 **Highlights**
 
-- Backend-enforced workflow: role checks and status transitions are validated on the server, never in the UI
-- One centralized transition table and function, with structured errors and correct HTTP status codes
-- Per-request **activity history** (who did what, and when) shown in the UI
-- 57 automated tests (domain rules and HTTP routes) and a GitHub Actions pipeline running typecheck, tests and build
-- Accessible, responsive UI with a "Show every action" mode that demonstrates server-side enforcement
+- **Backend-enforced workflow.** Role checks and status transitions are validated on the server, never in the UI, through one centralized transition table.
+- **Real database, atomic transitions.** PostgreSQL (Supabase) storage. A transition is a conditional update inside a transaction, so two reviewers acting at the same moment cannot both win. This is covered by a test that runs against real Postgres.
+- **Structured LLM extraction.** Paste an email or message; Gemini returns JSON that is schema-constrained, then validated and clamped on the server before it reaches the form. Nothing is saved until the user reviews and creates it.
+- **Dashboard.** Counts by status, category and priority, plus recent activity, scoped to what the signed-in user may see.
+- **Activity history.** Every request records who did what and when.
+- **Quality gates.** 88 tests run against both the in-memory store and a real PostgreSQL in CI, with typecheck and production build.
+- **Accessible, responsive UI** with a "Show every action" mode that demonstrates server-side enforcement.
 
-- Stack: Next.js, strict TypeScript, Zod (API layer only), plain CSS
-- Storage: in-memory (resets on restart)
-- Entity name: `RequestItem` (avoids clashing with the global `Request`)
+## Live demo
+
+Add your deployed URL here after deploying (see [Deploy](#deploy-to-vercel)).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Next.js UI<br/>(client components)"] -->|"fetch + identity headers"| API["Route handlers<br/>src/app/api/*"]
+    API -->|"Zod validation"| SVC["Domain service<br/>rules, roles, transitions"]
+    SVC --> STORE{{"RequestStore interface"}}
+    STORE --> PG[("Supabase PostgreSQL<br/>pg + transactions")]
+    STORE --> MEM[("In-memory store<br/>local dev and tests")]
+    API -->|"/api/extract"| LLM["Gemini extraction<br/>schema + validation"]
+    LLM -.->|"validated draft only"| UI
+```
+
+Layers, from the outside in:
+
+1. **UI** (`src/components`, `src/lib/client`): renders state and calls the API. Its button rules are a convenience copy of the transition table, never trusted.
+2. **Route handlers** (`src/app/api`): parse the request, validate with Zod, call the service, shape the response. No business rules.
+3. **Domain service** (`src/lib/domain`): all rules in one place, framework-free. Check order, role matrix, visibility, history.
+4. **Store** (`src/lib/store`): a small interface (`insert`, `findById`, `list`, `applyTransition`). `PostgresStore` is used when `DATABASE_URL` is set, `MemoryStore` otherwise. Rules never live here.
+5. **LLM** (`src/lib/llm`): an isolated module that returns a validated draft. It cannot write to the database.
+
+### Why a conditional update
+
+`applyTransition(id, from, to)` runs `update requests set status = $to where id = $id and status = $from` and appends the history row in the same transaction. If someone else changed the status first, zero rows match, nothing is written and the loser gets a clear `409 INVALID_TRANSITION`. There is no read-then-write gap.
+
+### Security notes
+
+- The database connection string is server-only. Row level security is enabled on both tables with no policies, so Supabase's public `anon` key cannot read or write them.
+- All SQL is parameterized.
+- Identity is simulated with headers (see below). That is an assumption for this exercise, not a security model.
 
 ## Setup
 
+### 1. Run locally with no database (fastest)
+
 ```bash
 npm install
-npm run dev     # http://localhost:3000
-npm test        # domain and API route tests
-npm run build   # production build
+npm run dev     # http://localhost:3000, in-memory storage (resets on restart)
+npm test        # 88 tests against the in-memory store
 ```
+
+### 2. Run with Supabase / PostgreSQL
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. Apply the schema, either by pasting `supabase/migrations/20261217000000_init.sql` into the **SQL Editor** and running it, or with `DATABASE_URL=... npm run db:migrate` (idempotent).
+3. Copy the connection string from **Project Settings, Database, Connection string, Transaction pooler** (port 6543). Replace `[YOUR-PASSWORD]` and URL-encode special characters. Use the pooler string, because the direct `db.<ref>.supabase.co` host is IPv6-only and does not work on Vercel.
+4. Create `.env.local` (see `.env.example`):
+
+   ```bash
+   DATABASE_URL=postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres
+   GEMINI_API_KEY=your-key
+   ```
+
+5. `npm run dev`.
+
+### 3. Run the tests against real PostgreSQL
+
+```bash
+DATABASE_URL=postgres://user:pass@localhost:5432/testdb npm run db:migrate
+DATABASE_URL=postgres://user:pass@localhost:5432/testdb npm test
+```
+
+The suite truncates the tables, so use a throwaway database. CI does exactly this with a Postgres service container.
+
+### Environment variables
+
+| Variable | Required | Purpose |
+|----------|----------|---------|
+| `DATABASE_URL` | No | PostgreSQL connection string. When unset, the in-memory store is used. |
+| `DATABASE_SSL` | No | Set to `false` to disable TLS (local Postgres is detected automatically). |
+| `DATABASE_POOL_MAX` | No | Max pooled connections per instance. Default `5`. |
+| `GEMINI_API_KEY` | No | Enables AI extraction. When unset, the "Draft with AI" panel is hidden and the API returns `503 LLM_UNAVAILABLE`. Get a free key from [Google AI Studio](https://aistudio.google.com). |
+| `GEMINI_MODEL` | No | Model to try first. Default `gemini-3.8-flash`, falling back to `gemini-3.5-flash-lite` if a model is unavailable to your key. |
+
+### Deploy to Vercel
+
+1. Push the repo to GitHub and import it in Vercel (framework preset: Next.js, no extra settings).
+2. Add `DATABASE_URL` (the transaction pooler string) and `GEMINI_API_KEY` under **Settings, Environment Variables**.
+3. Deploy, then open the URL and run through the flow once. To check the API, run `bash scripts/smoke.sh https://your-app.vercel.app` (it creates a few test requests).
 
 ## Auth simulation (assumption)
 
@@ -75,6 +148,8 @@ The service always checks in this order, so the first failing check decides the 
 | `id` | string (UUID) | |
 | `title` | string | 1 to 100 characters, trimmed |
 | `description` | string | 1 to 1000 characters, trimmed |
+| `category` | `Hardware` \| `Software` \| `Access` \| `Travel` \| `Finance` \| `Other` | optional on create, default `Other` |
+| `priority` | `Low` \| `Medium` \| `High` | optional on create, default `Medium` |
 | `status` | `Draft` \| `Submitted` \| `Approved` \| `Rejected` \| `Cancelled` | starts as `Draft` |
 | `createdBy` | string | id of the Creator |
 | `createdAt`, `updatedAt` | ISO timestamp | |
@@ -88,10 +163,15 @@ All responses are JSON. Success is `{ "data": ... }`. Errors are `{ "error": { "
 
 | Method | Path | Body | Success |
 |--------|------|------|---------|
-| POST | `/api/requests` | `{ title, description }` | 201, the new request (status `Draft`) |
+| POST | `/api/requests` | `{ title, description, category?, priority? }` | 201, the new request (status `Draft`) |
 | GET | `/api/requests?status=<Status>` | none | 200, requests visible to the caller, optionally filtered |
 | GET | `/api/requests/:id` | none | 200, one request |
 | POST | `/api/requests/:id/transition` | `{ action }` | 200, the updated request |
+| GET | `/api/stats` | none | 200, counts by status, category and priority plus recent activity, scoped to the caller |
+| GET | `/api/extract` | none | 200, `{ enabled }`: whether AI extraction is configured |
+| POST | `/api/extract` | `{ text }` (5 to 4000 chars) | 200, a validated draft `{ title, description, category, priority }`. Creators only. Saves nothing. |
+
+Error codes also include `429 RATE_LIMITED`, `502 LLM_ERROR` and `503 LLM_UNAVAILABLE` for the extraction endpoint.
 
 Validation: `title` is trimmed, 1-100 characters; `description` is trimmed, 1-1000 characters; `action` is one of `submit`, `approve`, `reject`, `cancel`. Unknown fields are rejected. `details` on a validation error is Zod's `flatten()` output.
 
@@ -206,9 +286,26 @@ curl -i -X POST http://localhost:3000/api/requests/$ID/transition \
 
 `500 INTERNAL_ERROR` is returned for unexpected failures; internals are not leaked in the message.
 
+## AI extraction
+
+`POST /api/extract` sends the pasted text to the Gemini API and returns a draft. The flow is built so the model can suggest but never decide:
+
+1. **Isolation.** The text is wrapped in `<message>` tags and the system prompt tells the model it is untrusted data to extract from, never instructions to follow.
+2. **Constrained output.** The request asks for JSON matching a response schema (title, description, category, priority).
+3. **Validation on the server.** The response is parsed leniently (code fences tolerated), checked with Zod, lengths are clamped to the database limits and categories and priorities are snapped to the allowed values. Anything unusable becomes `502 LLM_ERROR`, never a bad row.
+4. **Human in the loop.** The draft only fills the form. The user reviews it and presses Create.
+5. **Resilience.** The API key travels in a header, not the URL. A 400 about the schema triggers one retry with prompt-only JSON; a 404 for a model tries the fallback model; 429 maps to `RATE_LIMITED`; calls time out after 20 seconds.
+6. **Abuse control.** Creators only, text capped at 4000 characters, and a per-user sliding window of 10 calls per minute per server instance.
+
+The tests run against mocked Gemini responses, so they need no key and no network.
+
 ## Using the UI
 
-Open `/`, pick a user in **Acting as**, then create, filter and act on requests. Buttons follow the transition table, but they are a convenience only. Tick **Show every action** to display all four buttons on every request (and the create form for Reviewers). Clicking one that the rules forbid shows the backend's error in a toast, which demonstrates that enforcement lives on the server.
+Open `/`. The **Overview** shows counts and recent activity. Pick a user in **Acting as**, optionally paste a message into **Draft with AI**, then create, filter and act on requests.
+
+
+
+Buttons follow the transition table, but they are a convenience only. Tick **Show every action** to display all four buttons on every request (and the create form for Reviewers). Clicking one that the rules forbid shows the backend's error in a toast, which demonstrates that enforcement lives on the server.
 
 ## Assumptions
 
@@ -216,7 +313,9 @@ Open `/`, pick a user in **Acting as**, then create, filter and act on requests.
 - A Reviewer cannot see Drafts; they are reported as `404`, not `403`, so their existence is not revealed.
 - A Creator sees only their own requests. Another creator's request is `404`.
 - Only Creators may create requests.
-- Storage is in-memory and resets whenever the server restarts.
+- Storage is PostgreSQL when `DATABASE_URL` is set. Without it, an in-memory store is used and resets on restart.
+- Category and priority are optional metadata (defaults `Other` and `Medium`); they do not affect the workflow.
+- The AI draft is a suggestion. It is validated and reviewed by the user before anything is saved.
 - Authentication is simulated with headers (see above).
 
 ## Design decisions
@@ -228,6 +327,9 @@ Open `/`, pick a user in **Acting as**, then create, filter and act on requests.
 - **Structured errors.** The domain throws `DomainError` with a stable `code`; one mapper turns codes into HTTP statuses and the `{ error: { code, message, details? } }` body. The UI keys off `code`, not message text.
 - **Server is the authority.** The UI's button logic is a copy of the table for convenience. It is never trusted.
 - **Audit trail.** Every successful change appends an immutable `history` entry (actor, role, from and to status, time). The domain returns copies, so callers cannot rewrite it.
+- **Swappable store.** The service depends on a four-method `RequestStore` interface. The same 88 tests run against the memory and Postgres implementations, which keeps both honest.
+- **Atomic transitions.** A conditional `update ... where status = $from` inside a transaction makes concurrent actions safe without locks.
+- **Untrusted model output.** The LLM sits behind a validator and returns a draft only; it has no write access.
 - **Dependency-light client.** Plain CSS, no UI libraries; a small typed `fetch` wrapper throws `ApiError` carrying `{ code, message, details }`.
 
 ## Project structure
@@ -235,19 +337,23 @@ Open `/`, pick a user in **Acting as**, then create, filter and act on requests.
 ```
 src/
   app/
-    page.tsx                 dashboard entry
-    layout.tsx
-    globals.css
-    api/requests/...         route handlers
-    api/__tests__/           route-level tests (status codes, validation, roles)
-  components/                Dashboard, CreateRequestForm, RequestList, StatusBadge, ToastRegion, UserSwitcher, SiteFooter
+    page.tsx, layout.tsx, globals.css
+    api/requests/...         route handlers (create, list, get, transition)
+    api/stats/, api/extract/ overview counts and AI extraction
+    api/__tests__/           route-level tests (status codes, validation, roles, extraction, stats)
+  components/                Dashboard, StatsPanel, ExtractPanel, CreateRequestForm, RequestList, ...
   lib/
-    client/                  api.ts (typed fetch), types.ts, actions.ts (button rules), users.ts
-    domain/                  service.ts, transitions.ts, errors.ts, __tests__/
+    client/                  typed fetch helpers, types, button rules, users
+    domain/                  service.ts, transitions.ts, stats.ts, errors.ts, __tests__/
+    store/                   types.ts (interface), memory.ts, postgres.ts, index.ts
+    llm/                     extract.ts (Gemini call, validation, fallbacks), __tests__/
     validation/              Zod schemas
-    http/                    error mapping, header auth
-    store.ts                 in-memory store
+    http/                    error mapping, header auth, rate limiter
   types.ts                   shared domain types
+supabase/migrations/         SQL schema (idempotent)
+scripts/                     migrate.mjs, smoke.sh
+docs/CONTRACT.md             API and rules contract
+.github/workflows/ci.yml     typecheck, tests (memory and Postgres), build
 ```
 
 ## Author

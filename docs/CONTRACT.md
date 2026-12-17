@@ -63,3 +63,11 @@ All failures throw `DomainError` (see `src/lib/domain/errors.ts`). The domain ne
 `RequestItem` = `{ id, title, description, status, createdBy, createdAt, updatedAt, history }`.
 `history` is `HistoryEntry[]` (oldest first): `{ action: Action | "create", from: Status | null, to: Status, by, role, at }`.
 One entry is written on create and one on every successful transition. Failed attempts write nothing. See `src/types.ts`.
+
+## Addendum 2: storage, category/priority, stats and extraction
+- `RequestItem` also has `category` (`Hardware|Software|Access|Travel|Finance|Other`, default `Other`) and `priority` (`Low|Medium|High`, default `Medium`). Both are optional on create.
+- Storage sits behind `RequestStore` (`src/lib/store`). `applyTransition(id, from, to, entry)` is a conditional, transactional update that returns `null` when the status is no longer `from`; the service then reports `409 INVALID_TRANSITION` with the current status.
+- All domain service functions are async.
+- `GET /api/stats` returns `{ total, byStatus, byCategory, byPriority, recent[] }` scoped by the same visibility rules as listing.
+- `GET /api/extract` returns `{ enabled }`. `POST /api/extract` takes `{ text }` and returns a validated `{ title, description, category, priority }` draft; Creators only; it never writes.
+- New error codes: `RATE_LIMITED` 429, `LLM_ERROR` 502, `LLM_UNAVAILABLE` 503.
