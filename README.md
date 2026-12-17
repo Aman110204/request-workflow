@@ -2,6 +2,14 @@
 
 A request-approval workflow built with Next.js (App Router), TypeScript and Zod. Creators draft and submit requests; Reviewers approve or reject them. Every rule is enforced on the server, and the UI is a thin client over the API.
 
+**Highlights**
+
+- Backend-enforced workflow: role checks and status transitions are validated on the server, never in the UI
+- One centralized transition table and function, with structured errors and correct HTTP status codes
+- Per-request **activity history** (who did what, and when) shown in the UI
+- 57 automated tests (domain rules and HTTP routes) and a GitHub Actions pipeline running typecheck, tests and build
+- Accessible, responsive UI with a "Show every action" mode that demonstrates server-side enforcement
+
 - Stack: Next.js, strict TypeScript, Zod (API layer only), plain CSS
 - Storage: in-memory (resets on restart)
 - Entity name: `RequestItem` (avoids clashing with the global `Request`)
@@ -11,7 +19,7 @@ A request-approval workflow built with Next.js (App Router), TypeScript and Zod.
 ```bash
 npm install
 npm run dev     # http://localhost:3000
-npm test        # domain tests
+npm test        # domain and API route tests
 npm run build   # production build
 ```
 
@@ -59,6 +67,20 @@ The service always checks in this order, so the first failing check decides the 
 3. Role may perform the action, otherwise `403 FORBIDDEN`
 4. A Creator is acting on their own request, otherwise `403 FORBIDDEN`
 5. Transition is valid from the current status, otherwise `409 INVALID_TRANSITION` with the message `Cannot <action> a request that is <Status>`
+
+## Data model
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | string (UUID) | |
+| `title` | string | 1 to 100 characters, trimmed |
+| `description` | string | 1 to 1000 characters, trimmed |
+| `status` | `Draft` \| `Submitted` \| `Approved` \| `Rejected` \| `Cancelled` | starts as `Draft` |
+| `createdBy` | string | id of the Creator |
+| `createdAt`, `updatedAt` | ISO timestamp | |
+| `history` | array | one entry per successful change: `{ action, from, to, by, role, at }`, oldest first |
+
+Rejected attempts (wrong role, invalid transition) are not recorded in `history`; only changes that happened are.
 
 ## API reference
 
@@ -205,6 +227,7 @@ Open `/`, pick a user in **Acting as**, then create, filter and act on requests.
 - **Validation at the edge.** Zod schemas live in `src/lib/validation` and run before the service is called.
 - **Structured errors.** The domain throws `DomainError` with a stable `code`; one mapper turns codes into HTTP statuses and the `{ error: { code, message, details? } }` body. The UI keys off `code`, not message text.
 - **Server is the authority.** The UI's button logic is a copy of the table for convenience. It is never trusted.
+- **Audit trail.** Every successful change appends an immutable `history` entry (actor, role, from and to status, time). The domain returns copies, so callers cannot rewrite it.
 - **Dependency-light client.** Plain CSS, no UI libraries; a small typed `fetch` wrapper throws `ApiError` carrying `{ code, message, details }`.
 
 ## Project structure
@@ -216,7 +239,8 @@ src/
     layout.tsx
     globals.css
     api/requests/...         route handlers
-  components/                Dashboard, CreateRequestForm, RequestList, StatusBadge, ToastRegion, UserSwitcher
+    api/__tests__/           route-level tests (status codes, validation, roles)
+  components/                Dashboard, CreateRequestForm, RequestList, StatusBadge, ToastRegion, UserSwitcher, SiteFooter
   lib/
     client/                  api.ts (typed fetch), types.ts, actions.ts (button rules), users.ts
     domain/                  service.ts, transitions.ts, errors.ts, __tests__/
@@ -225,3 +249,7 @@ src/
     store.ts                 in-memory store
   types.ts                   shared domain types
 ```
+
+## Author
+
+Built by **Aman Kumar** ([GitHub](https://github.com/Aman110204) · [LinkedIn](https://linkedin.com/in/amankumar110204)). Released under the MIT license.

@@ -58,3 +58,8 @@ All failures throw `DomainError` (see `src/lib/domain/errors.ts`). The domain ne
 - Agent B: `src/app/api/**`, `src/lib/validation/**`, `src/lib/http/**`
 - Agent C: `src/app/page.tsx`, `src/app/layout.tsx`, `src/app/globals.css`, `src/components/**`, `src/lib/client/**`, `README.md`
 - Integrator: `src/types.ts`, `src/lib/domain/errors.ts`, `package.json`, configs, `scripts/**`
+
+## Addendum: RequestItem fields and activity history
+`RequestItem` = `{ id, title, description, status, createdBy, createdAt, updatedAt, history }`.
+`history` is `HistoryEntry[]` (oldest first): `{ action: Action | "create", from: Status | null, to: Status, by, role, at }`.
+One entry is written on create and one on every successful transition. Failed attempts write nothing. See `src/types.ts`.

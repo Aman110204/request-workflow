@@ -1,6 +1,9 @@
 {
   "name": "request-workflow",
   "version": "1.0.0",
+  "description": "Request-approval workflow with role-based access, built with Next.js, TypeScript and Zod.",
+  "author": "Aman Kumar <https://github.com/Aman110204>",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "next dev",
