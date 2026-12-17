@@ -5,7 +5,9 @@ import {
   type ClientErrorCode,
   type CreateRequestInput,
   type ErrorCode,
+  type RequestDraft,
   type RequestItem,
+  type Stats,
   type Status,
   type ValidationDetails,
 } from "./types";
@@ -117,4 +119,17 @@ export function transitionRequest(actor: Actor, id: string, action: Action): Pro
     method: "POST",
     body: { action },
   });
+}
+
+export function getStats(actor: Actor): Promise<Stats> {
+  return call<Stats>(actor, "/api/stats");
+}
+
+export async function isExtractionEnabled(actor: Actor): Promise<boolean> {
+  const result = await call<{ enabled: boolean }>(actor, "/api/extract");
+  return result.enabled;
+}
+
+export function extractDraft(actor: Actor, text: string): Promise<RequestDraft> {
+  return call<RequestDraft>(actor, "/api/extract", { method: "POST", body: { text } });
 }

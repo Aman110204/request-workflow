@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, listRequests, transitionRequest } from "@/lib/client/api";
-import { STATUSES, type Action, type Actor, type RequestItem, type Status } from "@/lib/client/types";
+import { ApiError, getStats, isExtractionEnabled, listRequests, transitionRequest } from "@/lib/client/api";
+import { STATUSES, type Action, type Actor, type RequestDraft, type RequestItem, type Stats, type Status } from "@/lib/client/types";
 import { DEFAULT_USER, loadStoredUser, saveStoredUser } from "@/lib/client/users";
-import CreateRequestForm from "./CreateRequestForm";
+import CreateRequestForm, { type AiDraft } from "./CreateRequestForm";
+import ExtractPanel from "./ExtractPanel";
 import RequestList from "./RequestList";
+import StatsPanel from "./StatsPanel";
 import ToastRegion, { type Toast } from "./ToastRegion";
 import UserSwitcher from "./UserSwitcher";
 
@@ -26,6 +28,11 @@ export default function Dashboard() {
   const [reloadKey, setReloadKey] = useState(0);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [devMode, setDevMode] = useState(false);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const [statsKey, setStatsKey] = useState(0);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiDraft, setAiDraft] = useState<AiDraft | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastCounter = useRef(0);
 
@@ -78,12 +85,54 @@ export default function Dashboard() {
     };
   }, [hydrated, actor, filter, reloadKey]);
 
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+    getStats(actor)
+      .then((data) => {
+        if (cancelled) return;
+        setStats(data);
+        setStatsError(null);
+      })
+      .catch(() => {
+        if (!cancelled) setStatsError("Could not load the overview.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, actor, statsKey, reloadKey]);
+
+  useEffect(() => {
+    if (!hydrated || actor.role !== "Creator") {
+      setAiEnabled(false);
+      return;
+    }
+    let cancelled = false;
+    isExtractionEnabled(actor)
+      .then((enabled) => {
+        if (!cancelled) setAiEnabled(enabled);
+      })
+      .catch(() => {
+        if (!cancelled) setAiEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, actor]);
+
   const reload = () => setReloadKey((n) => n + 1);
+
+  function handleDraft(draft: RequestDraft) {
+    setAiDraft((current) => ({ id: (current?.id ?? 0) + 1, draft }));
+    notify("success", "Draft ready. Review it, then create the request.");
+  }
 
   function switchUser(user: Actor) {
     setActor(user);
     saveStoredUser(user);
     setItems([]);
+    setStats(null);
+    setAiDraft(null);
   }
 
   async function handleAction(item: RequestItem, action: Action) {
@@ -96,6 +145,7 @@ export default function Dashboard() {
           .filter((r) => filter === "" || r.status === filter),
       );
       notify("success", `"${updated.title}" ${PAST_TENSE[action]}.`);
+      setStatsKey((n) => n + 1);
     } catch (error) {
       notifyError(error);
       // The list may be stale if the request moved or disappeared; refresh it.
@@ -110,6 +160,8 @@ export default function Dashboard() {
   function handleCreated(item: RequestItem) {
     notify("success", `"${item.title}" saved as a draft.`);
     if (filter === "" || filter === item.status) setItems((current) => [item, ...current]);
+    setAiDraft(null);
+    setStatsKey((n) => n + 1);
   }
 
   const canCreate = actor.role === "Creator" || devMode;
@@ -122,6 +174,8 @@ export default function Dashboard() {
       </header>
 
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
+
+      <StatsPanel stats={stats} error={statsError} />
 
       <div className="layout">
         <aside className="side">
@@ -137,10 +191,13 @@ export default function Dashboard() {
             </label>
           </section>
 
+          {aiEnabled && canCreate ? <ExtractPanel actor={actor} onDraft={handleDraft} onError={(error) => notifyError(error)} /> : null}
+
           <section className="panel">
             {canCreate ? (
               <CreateRequestForm
                 actor={actor}
+                aiDraft={aiDraft}
                 onCreated={handleCreated}
                 onError={(error) => notifyError(error)}
               />

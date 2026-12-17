@@ -1,4 +1,5 @@
 import { ACTION_LABELS, availableActions } from "@/lib/client/actions";
+import { formatDate } from "@/lib/client/format";
 import { ACTIONS, type Action, type Actor, type HistoryEntry, type RequestItem } from "@/lib/client/types";
 import StatusBadge from "./StatusBadge";
 
@@ -8,12 +9,6 @@ interface Props {
   showAllActions: boolean;
   pendingId: string | null;
   onAction: (item: RequestItem, action: Action) => void;
-}
-
-function formatDate(value: string | undefined): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
 }
 
 const DANGEROUS: readonly Action[] = ["reject", "cancel"];
@@ -56,6 +51,16 @@ export default function RequestList({ items, actor, showAllActions, pendingId, o
               <StatusBadge status={item.status} />
             </div>
             <p className="card-body">{item.description}</p>
+            {item.category || item.priority ? (
+              <p className="chips">
+                {item.category ? <span className="chip">{item.category}</span> : null}
+                {item.priority ? (
+                  <span className="chip" data-priority={item.priority}>
+                    {item.priority} priority
+                  </span>
+                ) : null}
+              </p>
+            ) : null}
             <p className="meta">
               <span>{item.id}</span>
               {item.createdBy ? <span>by {item.createdBy}</span> : null}

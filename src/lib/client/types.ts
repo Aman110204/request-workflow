@@ -8,6 +8,12 @@ export type Role = (typeof ROLES)[number];
 export const STATUSES = ["Draft", "Submitted", "Approved", "Rejected", "Cancelled"] as const;
 export type Status = (typeof STATUSES)[number];
 
+export const CATEGORIES = ["Hardware", "Software", "Access", "Travel", "Finance", "Other"] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export const PRIORITIES = ["Low", "Medium", "High"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
 export const ACTIONS = ["submit", "approve", "reject", "cancel"] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -17,6 +23,9 @@ export const ERROR_CODES = [
   "FORBIDDEN",
   "NOT_FOUND",
   "INVALID_TRANSITION",
+  "RATE_LIMITED",
+  "LLM_ERROR",
+  "LLM_UNAVAILABLE",
   "INTERNAL_ERROR",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -43,6 +52,8 @@ export interface RequestItem {
   id: string;
   title: string;
   description: string;
+  category?: Category;
+  priority?: Priority;
   status: Status;
   createdBy?: string;
   createdAt?: string;
@@ -53,6 +64,32 @@ export interface RequestItem {
 export interface CreateRequestInput {
   title: string;
   description: string;
+  category?: Category;
+  priority?: Priority;
+}
+
+export interface RequestDraft {
+  title: string;
+  description: string;
+  category: Category;
+  priority: Priority;
+}
+
+export interface RecentActivity {
+  requestId: string;
+  title: string;
+  action: HistoryEntry["action"];
+  to: Status;
+  by: string;
+  at: string;
+}
+
+export interface Stats {
+  total: number;
+  byStatus: Record<Status, number>;
+  byCategory: Record<Category, number>;
+  byPriority: Record<Priority, number>;
+  recent: RecentActivity[];
 }
 
 /** Zod `flatten()` output, as returned in `error.details`. */
