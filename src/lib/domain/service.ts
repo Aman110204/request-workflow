@@ -3,7 +3,10 @@ import { store } from "@/lib/store";
 import { DomainError } from "./errors";
 import { assertRoleAllowed, validateTransition } from "./transitions";
 
-const copy = (item: RequestItem): RequestItem => ({ ...item });
+const copy = (item: RequestItem): RequestItem => ({
+  ...item,
+  history: item.history.map((entry) => ({ ...entry })),
+});
 
 function isVisibleTo(actor: Actor, item: RequestItem): boolean {
   return actor.role === "Creator" ? item.createdBy === actor.id : item.status !== "Draft";
@@ -31,6 +34,7 @@ export function createRequest(actor: Actor, input: CreateRequestInput): RequestI
     createdBy: actor.id,
     createdAt: now,
     updatedAt: now,
+    history: [{ action: "create", from: null, to: "Draft", by: actor.id, role: actor.role, at: now }],
   };
   store.set(item.id, item);
   return copy(item);
@@ -53,7 +57,11 @@ export function transitionRequest(actor: Actor, id: string, action: Action): Req
   if (actor.role === "Creator" && item.createdBy !== actor.id) {
     throw new DomainError("FORBIDDEN", "You can only act on your own requests");
   }
-  item.status = validateTransition(item.status, action, actor);
-  item.updatedAt = new Date().toISOString();
+  const from = item.status;
+  const to = validateTransition(from, action, actor);
+  const at = new Date().toISOString();
+  item.status = to;
+  item.updatedAt = at;
+  item.history.push({ action, from, to, by: actor.id, role: actor.role, at });
   return copy(item);
 }

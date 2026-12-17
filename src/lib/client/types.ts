@@ -29,10 +29,16 @@ export interface Actor {
   role: Role;
 }
 
-/**
- * CONTRACT.md does not list RequestItem's fields. The UI relies only on
- * id/title/description/status; the rest are optional and shown when present.
- */
+export interface HistoryEntry {
+  action: Action | "create";
+  from: Status | null;
+  to: Status;
+  by: string;
+  role: Role;
+  at: string;
+}
+
+/** The UI relies only on id/title/description/status; the rest are optional and shown when present. */
 export interface RequestItem {
   id: string;
   title: string;
@@ -41,6 +47,7 @@ export interface RequestItem {
   createdBy?: string;
   createdAt?: string;
   updatedAt?: string;
+  history?: HistoryEntry[];
 }
 
 export interface CreateRequestInput {

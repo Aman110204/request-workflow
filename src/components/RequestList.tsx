@@ -1,5 +1,5 @@
 import { ACTION_LABELS, availableActions } from "@/lib/client/actions";
-import { ACTIONS, type Action, type Actor, type RequestItem } from "@/lib/client/types";
+import { ACTIONS, type Action, type Actor, type HistoryEntry, type RequestItem } from "@/lib/client/types";
 import StatusBadge from "./StatusBadge";
 
 interface Props {
@@ -17,6 +17,30 @@ function formatDate(value: string | undefined): string | null {
 }
 
 const DANGEROUS: readonly Action[] = ["reject", "cancel"];
+
+const VERB: Record<HistoryEntry["action"], string> = {
+  create: "created",
+  submit: "submitted",
+  approve: "approved",
+  reject: "rejected",
+  cancel: "cancelled",
+};
+
+function History({ entries }: { entries: HistoryEntry[] }) {
+  return (
+    <details className="history">
+      <summary>Activity ({entries.length})</summary>
+      <ol>
+        {entries.map((entry, index) => (
+          <li key={`${entry.at}-${index}`}>
+            <strong>{entry.by}</strong> {VERB[entry.action]} <span className="history-to">{entry.from ? `${entry.from} → ${entry.to}` : entry.to}</span>
+            <time dateTime={entry.at}>{formatDate(entry.at)}</time>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
 
 export default function RequestList({ items, actor, showAllActions, pendingId, onAction }: Props) {
   return (
@@ -37,6 +61,7 @@ export default function RequestList({ items, actor, showAllActions, pendingId, o
               {item.createdBy ? <span>by {item.createdBy}</span> : null}
               {created ? <span>{created}</span> : null}
             </p>
+            {item.history && item.history.length > 0 ? <History entries={item.history} /> : null}
             {actions.length > 0 ? (
               <div className="actions" role="group" aria-label={`Actions for ${item.title}`}>
                 {actions.map((action) => (

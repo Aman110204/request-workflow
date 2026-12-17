@@ -11,6 +11,15 @@ export interface Actor {
   role: Role;
 }
 
+export interface HistoryEntry {
+  action: Action | "create";
+  from: Status | null;
+  to: Status;
+  by: string;
+  role: Role;
+  at: string; // ISO
+}
+
 export interface RequestItem {
   id: string;
   title: string;
@@ -19,6 +28,7 @@ export interface RequestItem {
   createdBy: string;
   createdAt: string; // ISO
   updatedAt: string; // ISO
+  history: HistoryEntry[]; // oldest first
 }
 
 export interface CreateRequestInput {
