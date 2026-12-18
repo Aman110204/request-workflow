@@ -105,6 +105,21 @@ describe("extractRequestDraft", () => {
     await expect(run(500)).rejects.toMatchObject({ code: "LLM_ERROR" });
   });
 
+  it("tries the next model when the first is rate limited (separate quotas)", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(gemini("", 429)).mockResolvedValueOnce(json(good));
+    expect(await extractRequestDraft("text here", { fetchImpl })).toEqual(good);
+    expect((fetchImpl.mock.calls[1] as [string])[0]).toContain("gemini-3.5-flash-lite");
+  });
+
+  it("reports RATE_LIMITED with a helpful message when every model is limited", async () => {
+    const fetchImpl = vi.fn().mockImplementation(() => Promise.resolve(gemini("", 429)));
+    await expect(extractRequestDraft("text here", { fetchImpl })).rejects.toMatchObject({
+      code: "RATE_LIMITED",
+      message: expect.stringContaining("free-tier limit"),
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it("reports unavailable when every model is missing", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(gemini("", 404));
     await expect(extractRequestDraft("text here", { fetchImpl })).rejects.toMatchObject({ code: "LLM_UNAVAILABLE" });

@@ -125,6 +125,7 @@ export async function extractRequestDraft(
   const fetchImpl = options.fetchImpl ?? fetch;
   if (!isLlmConfigured()) throw new DomainError("LLM_UNAVAILABLE", "AI extraction is not configured on this server.");
 
+  let rateLimited = false;
   for (const model of modelsToTry()) {
     let result: CallResult;
     try {
@@ -140,7 +141,8 @@ export async function extractRequestDraft(
       continue; // model not available to this key: try the next one
     }
     if (result.status === 429) {
-      throw new DomainError("RATE_LIMITED", "The AI service is busy right now. Wait a moment and try again.");
+      rateLimited = true;
+      continue; // each model has its own free-tier quota: try the next one
     }
     if (result.status === 401 || result.status === 403) {
       logUpstream(model, result);
@@ -159,6 +161,12 @@ export async function extractRequestDraft(
       if (error instanceof DomainError) throw error;
       throw new DomainError("LLM_ERROR", "The AI returned an unreadable answer. Try again.");
     }
+  }
+  if (rateLimited) {
+    throw new DomainError(
+      "RATE_LIMITED",
+      "The AI has reached its free-tier limit for now. Try again later, or fill in the form yourself.",
+    );
   }
   throw new DomainError("LLM_UNAVAILABLE", "AI extraction is not available right now.");
 }
