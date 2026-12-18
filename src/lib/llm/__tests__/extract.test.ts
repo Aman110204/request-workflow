@@ -134,9 +134,19 @@ describe("extractRequestDraft", () => {
     await expect(extractRequestDraft("text here", { fetchImpl: wrong })).rejects.toMatchObject({ code: "LLM_ERROR" });
   });
 
-  it("turns network errors and timeouts into LLM_ERROR", async () => {
+  it("turns network errors and timeouts into LLM_ERROR after trying every model", async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error("socket hang up"));
     await expect(extractRequestDraft("text here", { fetchImpl })).rejects.toMatchObject({ code: "LLM_ERROR" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to the next model when the first one times out, and logs the cause", async () => {
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    const fetchImpl = vi.fn().mockRejectedValueOnce(timeout).mockResolvedValueOnce(json(good));
+    expect(await extractRequestDraft("text here", { fetchImpl })).toEqual(good);
+    expect((fetchImpl.mock.calls[1] as [string])[0]).toContain("gemini-3.5-flash-lite");
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("TimeoutError"));
+    expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining(KEY));
   });
 
   it("is unavailable without a key and never calls the network", async () => {
