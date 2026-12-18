@@ -121,6 +121,11 @@ async function callGemini(
   return { status: response.status, body };
 }
 
+/** Google reports a bad or deleted key as HTTP 400 with "API key not valid" in the body. */
+function isKeyProblem(body: unknown): boolean {
+  return JSON.stringify(body ?? "").toLowerCase().includes("api key");
+}
+
 function logUpstream(model: string, result: CallResult): void {
   const detail = JSON.stringify(result.body ?? null).slice(0, 300);
   console.error(`Gemini ${model} returned ${result.status}: ${detail}`);
@@ -144,7 +149,9 @@ export async function extractRequestDraft(
     try {
       result = await callGemini(model, text, true, fetchImpl, timeLeft());
       // Some models or API versions reject the schema fields; retry once with prompt-only JSON.
-      if (result.status === 400) result = await callGemini(model, text, false, fetchImpl, Math.max(timeLeft(), 2_000));
+      if (result.status === 400 && !isKeyProblem(result.body)) {
+        result = await callGemini(model, text, false, fetchImpl, Math.max(timeLeft(), 2_000));
+      }
     } catch (error) {
       // Timeout or network failure. Log the real cause (never the key) and try the next model.
       console.error(`Gemini ${model} request failed: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`);
@@ -152,6 +159,15 @@ export async function extractRequestDraft(
       continue;
     }
 
+    if (result.status === 400 && isKeyProblem(result.body)) {
+      logUpstream(model, result);
+      throw new DomainError("LLM_UNAVAILABLE", "AI extraction is not available right now.");
+    }
+    if (result.status >= 500) {
+      logUpstream(model, result); // overloaded or a Google-side error: try the next model
+      failed = true;
+      continue;
+    }
     if (result.status === 404) {
       logUpstream(model, result);
       continue; // model not available to this key: try the next one
@@ -184,6 +200,6 @@ export async function extractRequestDraft(
       "The AI has reached its free-tier limit for now. Try again later, or fill in the form yourself.",
     );
   }
-  if (failed) throw new DomainError("LLM_ERROR", "The AI service did not respond in time. Try again.");
+  if (failed) throw new DomainError("LLM_ERROR", "The AI service is busy or did not respond. Try again in a moment.");
   throw new DomainError("LLM_UNAVAILABLE", "AI extraction is not available right now.");
 }

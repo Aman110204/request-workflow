@@ -120,6 +120,27 @@ describe("extractRequestDraft", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("tries the next model when Google is overloaded (503)", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(gemini("", 503)).mockResolvedValueOnce(json(good));
+    expect(await extractRequestDraft("text here", { fetchImpl })).toEqual(good);
+    expect((fetchImpl.mock.calls[1] as [string])[0]).toContain("gemini-3.5-flash-lite");
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("returned 503"));
+  });
+
+  it("reports a bad API key as unavailable without wasting a retry", async () => {
+    const badKey = () =>
+      new Response(JSON.stringify({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }), { status: 400 });
+    const fetchImpl = vi.fn().mockImplementation(() => Promise.resolve(badKey()));
+    await expect(extractRequestDraft("text here", { fetchImpl })).rejects.toMatchObject({ code: "LLM_UNAVAILABLE" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports LLM_ERROR when every model fails with a server error", async () => {
+    const fetchImpl = vi.fn().mockImplementation(() => Promise.resolve(gemini("", 500)));
+    await expect(extractRequestDraft("text here", { fetchImpl })).rejects.toMatchObject({ code: "LLM_ERROR" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it("reports unavailable when every model is missing", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(gemini("", 404));
     await expect(extractRequestDraft("text here", { fetchImpl })).rejects.toMatchObject({ code: "LLM_UNAVAILABLE" });
